@@ -117,12 +117,12 @@ function getWallColor(id, shade) {
 
 function initGame() {
     player = {
-        x: 2.5,
-        y: 2.5,
-        angle: 0.1,
+        x: 5.5,
+        y: 6.5,
+        angle: 0,
         hp: 100,
         kills: 0,
-        speed: 3.5,
+        speed: 3.8,
         currentWeapon: 'pistol',
         weapons: {
             pistol: { mag: 12, reserve: 36 },
@@ -146,7 +146,7 @@ function spawnWave(count) {
             bx = Math.floor(Math.random() * (MAP_W - 2)) + 1.5;
             by = Math.floor(Math.random() * (MAP_H - 2)) + 1.5;
             tries++;
-        } while (tries < 50 && (MAP[Math.floor(by)][Math.floor(bx)] !== 0 || Math.hypot(bx - player.x, by - player.y) < 4));
+        } while (tries < 50 && (MAP[Math.floor(by)][Math.floor(bx)] !== 0 || Math.hypot(bx - player.x, by - player.y) < 3.5));
 
         bots.push({
             x: bx,
@@ -186,13 +186,9 @@ function startReload() {
     playSound('reload');
 }
 
-document.addEventListener('keydown', e => {
+window.onkeydown = function(e) {
     keys[e.code] = true;
     if (e.key) keys[e.key.toLowerCase()] = true;
-
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-        e.preventDefault();
-    }
 
     if (e.code === 'Digit1') switchWeapon('pistol');
     if (e.code === 'Digit2') switchWeapon('shotgun');
@@ -200,53 +196,45 @@ document.addEventListener('keydown', e => {
         if (!isPlaying && player.hp <= 0) startGame();
         else if (isPlaying) startReload();
     }
-    if (e.code === 'KeyP' && isPlaying) {
-        isPlaying = false;
-        if (document.exitPointerLock) document.exitPointerLock();
-        document.getElementById('overlay-title').textContent = 'ПАУЗА';
-        startBtn.textContent = 'ПРОДОЛЖИТЬ';
-        overlay.style.display = 'flex';
-    }
-});
+};
 
-document.addEventListener('keyup', e => {
+window.onkeyup = function(e) {
     keys[e.code] = false;
     if (e.key) keys[e.key.toLowerCase()] = false;
-});
+};
 
 function startGame() {
     if (!player.x || player.hp <= 0) initGame();
     overlay.style.display = 'none';
     isPlaying = true;
     window.focus();
-    if (document.activeElement) document.activeElement.blur();
     try {
         if (canvas.requestPointerLock) canvas.requestPointerLock();
     } catch (e) {}
 }
 
-startBtn.addEventListener('click', startGame);
+startBtn.onclick = startGame;
 
-canvas.addEventListener('click', () => {
+canvas.onclick = function() {
     window.focus();
     if (isPlaying && document.pointerLockElement !== canvas) {
         try {
             if (canvas.requestPointerLock) canvas.requestPointerLock();
         } catch (e) {}
     }
-});
+};
 
-document.addEventListener('mousemove', e => {
+window.onmousemove = function(e) {
     if (isPlaying && document.pointerLockElement === canvas) {
         player.angle += e.movementX * 0.0025;
     }
-});
+};
 
-document.addEventListener('mousedown', e => {
+window.onmousedown = function(e) {
     if (isPlaying && e.button === 0 && weaponRecoil <= 0 && e.target !== startBtn) {
         shoot();
     }
-});
+};
 
 function shoot() {
     if (player.isReloading) return;
@@ -299,8 +287,8 @@ function shoot() {
     }
 
     bots = bots.filter(b => b.hp > 0);
-if (bots.length === 0) spawnWave(5 + Math.floor(player.kills / 5));
-updateUI();
+    if (bots.length === 0) spawnWave(5 + Math.floor(player.kills / 5));
+    updateUI();
 }
 function hasLineOfSight(x1, y1, x2, y2) {
     let dist = Math.hypot(x2 - x1, y2 - y1);
@@ -312,6 +300,14 @@ function hasLineOfSight(x1, y1, x2, y2) {
         if (cy < 0 || cy >= MAP_H || cx < 0 || cx >= MAP_W || MAP[cy][cx] > 0) return false;
     }
     return true;
+}
+
+function canMoveTo(nx, ny) {
+    const r = 0.2;
+    return MAP[Math.floor(ny - r)][Math.floor(nx - r)] === 0 &&
+           MAP[Math.floor(ny - r)][Math.floor(nx + r)] === 0 &&
+           MAP[Math.floor(ny + r)][Math.floor(nx - r)] === 0 &&
+           MAP[Math.floor(ny + r)][Math.floor(nx + r)] === 0;
 }
 
 function update(dt) {
@@ -350,8 +346,8 @@ function update(dt) {
     if (len > 0) {
         moveX = (moveX / len) * player.speed * dt;
         moveY = (moveY / len) * player.speed * dt;
-        if (MAP[Math.floor(player.y)][Math.floor(player.x + moveX * 2)] === 0) player.x += moveX;
-        if (MAP[Math.floor(player.y + moveY * 2)][Math.floor(player.x)] === 0) player.y += moveY;
+        if (canMoveTo(player.x + moveX, player.y)) player.x += moveX;
+        if (canMoveTo(player.x, player.y + moveY)) player.y += moveY;
     }
 
     for (let i = pickups.length - 1; i >= 0; i--) {
@@ -382,8 +378,8 @@ function update(dt) {
             if (dist > 2.2) {
                 let bx = (dx / dist) * bot.speed * dt;
                 let by = (dy / dist) * bot.speed * dt;
-                if (MAP[Math.floor(bot.y)][Math.floor(bot.x + bx * 2)] === 0) bot.x += bx;
-                if (MAP[Math.floor(bot.y + by * 2)][Math.floor(bot.x)] === 0) bot.y += by;
+                if (canMoveTo(bot.x + bx, bot.y)) bot.x += bx;
+                if (canMoveTo(bot.x, bot.y + by)) bot.y += by;
             }
             bot.attackCooldown -= dt;
             if (bot.attackCooldown <= 0) {
@@ -548,11 +544,11 @@ function render() {
     for (let y = 0; y < MAP_H; y++) {
         for (let x = 0; x < MAP_W; x++) {
             ctx.fillStyle = MAP[y][x] > 0 ? '#888' : 'rgba(0,0,0,0.5)';
-            ctx.fillRect(10 + x * mapScale, 10 + y * mapScale, mapScale, mapScale);
-        }
-    }
-    for (let p of pickups) {
-        ctx.fillStyle = p.type === 'health' ? '#fff' : '#ffae00';
+ctx.fillRect(10 + x * mapScale, 10 + y * mapScale, mapScale, mapScale);
+}
+}
+for (let p of pickups) {
+ctx.fillStyle = p.type === 'health' ? '#fff' : '#ffae00';
 ctx.fillRect(10 + p.x * mapScale - 1.5, 10 + p.y * mapScale - 1.5, 3, 3);
 }
 ctx.fillStyle = '#0f0';
@@ -565,6 +561,7 @@ ctx.fillRect(10 + bot.x * mapScale - 2, 10 + bot.y * mapScale - 2, 4, 4);
 let lastTime = performance.now();
 function gameLoop(now) {
 let dt = (now - lastTime) / 1000;
+if (dt > 0.1) dt = 0.1;
 lastTime = now;
 update(dt);
 render();
