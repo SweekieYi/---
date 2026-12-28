@@ -29,7 +29,7 @@ const RAW_MAP = [
 ];
 
 const MAP = RAW_MAP.map(row => row.split('').map(Number));
-const MAP_H = MAP.length;
+const MAP_H = 12;
 const MAP_W = 16;
 
 const WEAPONS = {
@@ -186,43 +186,53 @@ function startReload() {
     playSound('reload');
 }
 
-window.addEventListener('keydown', e => {
+document.addEventListener('keydown', e => {
     keys[e.code] = true;
-    keys[e.key.toLowerCase()] = true;
+    if (e.key) keys[e.key.toLowerCase()] = true;
+
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+    }
+
     if (e.code === 'Digit1') switchWeapon('pistol');
     if (e.code === 'Digit2') switchWeapon('shotgun');
-    if (e.code === 'KeyR' || e.key.toLowerCase() === 'к') {
+    if (e.code === 'KeyR' || (e.key && e.key.toLowerCase() === 'к')) {
         if (!isPlaying && player.hp <= 0) startGame();
         else if (isPlaying) startReload();
     }
+    if (e.code === 'KeyP' && isPlaying) {
+        isPlaying = false;
+        if (document.exitPointerLock) document.exitPointerLock();
+        document.getElementById('overlay-title').textContent = 'ПАУЗА';
+        startBtn.textContent = 'ПРОДОЛЖИТЬ';
+        overlay.style.display = 'flex';
+    }
 });
 
-window.addEventListener('keyup', e => {
+document.addEventListener('keyup', e => {
     keys[e.code] = false;
-    keys[e.key.toLowerCase()] = false;
+    if (e.key) keys[e.key.toLowerCase()] = false;
 });
 
 function startGame() {
     if (!player.x || player.hp <= 0) initGame();
     overlay.style.display = 'none';
     isPlaying = true;
-    if (canvas.requestPointerLock) canvas.requestPointerLock();
+    window.focus();
+    if (document.activeElement) document.activeElement.blur();
+    try {
+        if (canvas.requestPointerLock) canvas.requestPointerLock();
+    } catch (e) {}
 }
 
 startBtn.addEventListener('click', startGame);
 
 canvas.addEventListener('click', () => {
-    if (isPlaying && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
-        canvas.requestPointerLock();
-    }
-});
-
-document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement !== canvas && isPlaying && player.hp > 0) {
-        isPlaying = false;
-        document.getElementById('overlay-title').textContent = 'ПАУЗА';
-        startBtn.textContent = 'ПРОДОЛЖИТЬ';
-        overlay.style.display = 'flex';
+    window.focus();
+    if (isPlaying && document.pointerLockElement !== canvas) {
+        try {
+            if (canvas.requestPointerLock) canvas.requestPointerLock();
+        } catch (e) {}
     }
 });
 
@@ -233,7 +243,7 @@ document.addEventListener('mousemove', e => {
 });
 
 document.addEventListener('mousedown', e => {
-    if (isPlaying && e.button === 0 && weaponRecoil <= 0) {
+    if (isPlaying && e.button === 0 && weaponRecoil <= 0 && e.target !== startBtn) {
         shoot();
     }
 });
@@ -289,8 +299,8 @@ function shoot() {
     }
 
     bots = bots.filter(b => b.hp > 0);
-    if (bots.length === 0) spawnWave(5 + Math.floor(player.kills / 5));
-    updateUI();
+if (bots.length === 0) spawnWave(5 + Math.floor(player.kills / 5));
+updateUI();
 }
 function hasLineOfSight(x1, y1, x2, y2) {
     let dist = Math.hypot(x2 - x1, y2 - y1);
@@ -322,8 +332,8 @@ function update(dt) {
         }
     }
 
-    if (keys['ArrowLeft']) player.angle -= 2.2 * dt;
-    if (keys['ArrowRight']) player.angle += 2.2 * dt;
+    if (keys['ArrowLeft'] || keys['KeyQ'] || keys['q'] || keys['й']) player.angle -= 2.4 * dt;
+    if (keys['ArrowRight'] || keys['KeyE'] || keys['e'] || keys['у']) player.angle += 2.4 * dt;
 
     let moveX = 0, moveY = 0;
     const forward = keys['KeyW'] || keys['w'] || keys['ц'] || keys['ArrowUp'];
@@ -543,8 +553,8 @@ function render() {
     }
     for (let p of pickups) {
         ctx.fillStyle = p.type === 'health' ? '#fff' : '#ffae00';
-        ctx.fillRect(10 + p.x * mapScale - 1.5, 10 + p.y * mapScale - 1.5, 3, 3);
-    }
+ctx.fillRect(10 + p.x * mapScale - 1.5, 10 + p.y * mapScale - 1.5, 3, 3);
+}
 ctx.fillStyle = '#0f0';
 ctx.fillRect(10 + player.x * mapScale - 2, 10 + player.y * mapScale - 2, 4, 4);
 ctx.fillStyle = '#f00';
