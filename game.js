@@ -41,6 +41,82 @@ const FOV = Math.PI / 3;
 const HALF_FOV = FOV / 2;
 const NUM_RAYS = SCREEN_WIDTH;
 
+// Генерация пиксельных спрайтов гуманоидных ботов (2 кадра шага + кадр урона)
+function createBotSprite(frame, isHurt) {
+    const c = document.createElement('canvas');
+    c.width = 24;
+    c.height = 48;
+    const g = c.getContext('2d');
+
+    const armorDark = isHurt ? '#ffffff' : '#6e1919';
+    const armorMain = isHurt ? '#ffffff' : '#b82525';
+    const armorLight = isHurt ? '#ffffff' : '#df4b4b';
+    const pants = isHurt ? '#ffffff' : '#262930';
+    const boots = isHurt ? '#ffffff' : '#121316';
+    const skin = isHurt ? '#ffffff' : '#d4a373';
+    const visor = isHurt ? '#ff4444' : '#00e5ff';
+    const gun = isHurt ? '#ffffff' : '#1c1c1c';
+
+    // Шлем и голова
+    g.fillStyle = armorDark;
+    g.fillRect(8, 2, 8, 8);
+    g.fillStyle = armorMain;
+    g.fillRect(9, 2, 6, 3);
+    // Визор
+    g.fillStyle = visor;
+    g.fillRect(9, 5, 6, 2);
+    // Подбородок
+    g.fillStyle = skin;
+    g.fillRect(10, 8, 4, 2);
+
+    // Шея и плечи / бронежилет
+    g.fillStyle = armorDark;
+    g.fillRect(5, 11, 14, 15);
+    g.fillStyle = armorMain;
+    g.fillRect(7, 11, 10, 13);
+    g.fillStyle = armorLight;
+    g.fillRect(8, 12, 8, 4);
+    // Ремень
+    g.fillStyle = boots;
+    g.fillRect(7, 24, 10, 2);
+
+    // Руки
+    g.fillStyle = armorMain;
+    g.fillRect(4, 12, 3, 9);
+    g.fillRect(17, 12, 3, 9);
+    g.fillStyle = skin;
+    g.fillRect(4, 21, 3, 2);
+    g.fillRect(15, 19, 3, 2);
+
+    // Оружие в руках
+    g.fillStyle = gun;
+    g.fillRect(11, 17, 9, 3);
+    g.fillRect(13, 20, 2, 3);
+
+    // Ноги с анимацией шага
+    const leftLegY = frame === 1 ? 26 : 27;
+    const rightLegY = frame === 2 ? 26 : 27;
+    const leftH = frame === 1 ? 15 : 16;
+    const rightH = frame === 2 ? 15 : 16;
+
+    g.fillStyle = pants;
+    g.fillRect(7, leftLegY, 4, leftH);
+    g.fillRect(13, rightLegY, 4, rightH);
+
+    // Ботинки
+    g.fillStyle = boots;
+    g.fillRect(6, leftLegY + leftH, 5, 4);
+    g.fillRect(13, rightLegY + rightH, 5, 4);
+
+    return c;
+}
+
+const BOT_SPRITES = {
+    walk1: createBotSprite(1, false),
+    walk2: createBotSprite(2, false),
+    hurt: createBotSprite(0, true)
+};
+
 let audioCtx = null;
 function playSound(type) {
     try {
@@ -102,8 +178,10 @@ function playSound(type) {
 let player = {};
 let bots = [];
 let pickups = [];
+let tracers = [];
 let keys = {};
 let isPlaying = false;
+let isPaused = false;
 let weaponRecoil = 0;
 let muzzleFlash = 0;
 let zBuffer = new Array(SCREEN_WIDTH);
@@ -133,6 +211,8 @@ function initGame() {
     };
     bots = [];
     pickups = [];
+    tracers = [];
+    isPaused = false;
     reloadMsg.style.display = 'none';
     spawnWave(5);
     updateUI();
@@ -154,7 +234,8 @@ function spawnWave(count) {
             hp: 65,
             speed: 1.6,
             attackCooldown: 1 + Math.random(),
-            hurtTimer: 0
+            hurtTimer: 0,
+            animTimer: Math.random() * 2
         });
     }
     updateUI();
@@ -167,6 +248,33 @@ function updateUI() {
     ammoEl.textContent = `[${wSpec.name}] ${wData.mag} / ${wData.reserve}`;
     killsEl.textContent = player.kills;
     botsLeftEl.textContent = bots.length;
+}
+
+function pauseGame() {
+    if (!isPlaying || isPaused || player.hp <= 0) return;
+    isPlaying = false;
+    isPaused = true;
+    keys = {};
+    if (document.pointerLockElement === canvas && document.exitPointerLock) {
+        try { document.exitPointerLock(); } catch (e) {}
+    }
+    document.getElementById('overlay-title').textContent = 'ПАУЗА';
+    document.getElementById('overlay-desc').textContent = 'P / Esc — пауза | WASD — ход | 1-2 — оружие | R — перезарядка';
+    startBtn.textContent = 'ПРОДОЛЖИТЬ';
+    overlay.style.display = 'flex';
+}
+
+function startGame() {
+    if (!player.x || player.hp <= 0) {
+        initGame();
+    }
+    overlay.style.display = 'none';
+    isPlaying = true;
+    isPaused = false;
+    window.focus();
+    try {
+        if (canvas.requestPointerLock) canvas.requestPointerLock();
+    } catch (e) {}
 }
 
 function switchWeapon(weaponKey) {
@@ -190,6 +298,11 @@ window.onkeydown = function(e) {
     keys[e.code] = true;
     if (e.key) keys[e.key.toLowerCase()] = true;
 
+    if (e.code === 'KeyP' || (e.key && e.key.toLowerCase() === 'з')) {
+        if (isPlaying) pauseGame();
+        else if (isPaused) startGame();
+    }
+
     if (e.code === 'Digit1') switchWeapon('pistol');
     if (e.code === 'Digit2') switchWeapon('shotgun');
     if (e.code === 'KeyR' || (e.key && e.key.toLowerCase() === 'к')) {
@@ -200,95 +313,108 @@ window.onkeydown = function(e) {
 
 window.onkeyup = function(e) {
     keys[e.code] = false;
-    if (e.key) keys[e.key.toLowerCase()] = false;
+if (e.key) keys[e.key.toLowerCase()] = false;
 };
-
-function startGame() {
-    if (!player.x || player.hp <= 0) initGame();
-    overlay.style.display = 'none';
-    isPlaying = true;
-    window.focus();
-    try {
-        if (canvas.requestPointerLock) canvas.requestPointerLock();
-    } catch (e) {}
-}
-
 startBtn.onclick = startGame;
-
 canvas.onclick = function() {
-    window.focus();
-    if (isPlaying && document.pointerLockElement !== canvas) {
-        try {
-            if (canvas.requestPointerLock) canvas.requestPointerLock();
-        } catch (e) {}
-    }
+window.focus();
+if (isPlaying && document.pointerLockElement !== canvas) {
+try {
+if (canvas.requestPointerLock) canvas.requestPointerLock();
+} catch (e) {}
+}
 };
-
+document.addEventListener('pointerlockchange', () => {
+if (document.pointerLockElement !== canvas && isPlaying && player.hp > 0) {
+pauseGame();
+}
+});
 window.onmousemove = function(e) {
-    if (isPlaying && document.pointerLockElement === canvas) {
-        player.angle += e.movementX * 0.0025;
-    }
+if (isPlaying && document.pointerLockElement === canvas) {
+player.angle += e.movementX * 0.0025;
+}
 };
-
 window.onmousedown = function(e) {
-    if (isPlaying && e.button === 0 && weaponRecoil <= 0 && e.target !== startBtn) {
-        shoot();
-    }
+if (isPlaying && e.button === 0 && weaponRecoil <= 0 && e.target !== startBtn) {
+shoot();
+}
 };
-
+function castRayEnd(x, y, angle, maxDist) {
+const step = 0.08;
+const dx = Math.cos(angle) * step;
+const dy = Math.sin(angle) * step;
+let cx = x;
+let cy = y;
+let d = 0;
+while (d < maxDist) {
+cx += dx;
+cy += dy;
+d += step;
+const mx = Math.floor(cx);
+const my = Math.floor(cy);
+if (my < 0 || my >= MAP_H || mx < 0 || mx >= MAP_W || MAP[my][mx] > 0) {
+return { x: cx - dx, y: cy - dy };
+}
+}
+return { x: cx, y: cy };
+}
 function shoot() {
-    if (player.isReloading) return;
-    const wData = player.weapons[player.currentWeapon];
-    const wSpec = WEAPONS[player.currentWeapon];
-
-    if (wData.mag <= 0) {
-        startReload();
-        return;
-    }
-
-    wData.mag--;
-    weaponRecoil = wSpec.recoil;
-    muzzleFlash = 3;
-    playSound(player.currentWeapon);
-    updateUI();
-
-    if (wData.mag === 0 && wData.reserve > 0) startReload();
-
-    let sortedBots = [...bots].sort((a, b) => 
-        Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y)
-    );
-
-    for (let p = 0; p < wSpec.pellets; p++) {
-        let pelletOffset = (wSpec.pellets > 1) ? (Math.random() - 0.5) * wSpec.spread : 0;
-        let shotAngle = player.angle + pelletOffset;
-
-        for (let bot of sortedBots) {
-            if (bot.hp <= 0) continue;
-            let dx = bot.x - player.x;
-            let dy = bot.y - player.y;
-            let dist = Math.hypot(dx, dy);
-            let angleToBot = Math.atan2(dy, dx) - shotAngle;
-            
-            while (angleToBot > Math.PI) angleToBot -= 2 * Math.PI;
-            while (angleToBot < -Math.PI) angleToBot += 2 * Math.PI;
-
-            let hitTolerance = 0.25 / dist;
-            if (Math.abs(angleToBot) < Math.max(0.05, hitTolerance) && hasLineOfSight(player.x, player.y, bot.x, bot.y)) {
-                bot.hp -= wSpec.damage;
-                bot.hurtTimer = 5;
-                if (bot.hp <= 0) {
-                    const dropType = Math.random() < 0.35 ? 'health' : 'ammo';
-                    pickups.push({ x: bot.x, y: bot.y, type: dropType });
-                    player.kills++;
-                }
-                break;
-            }
-        }
-    }
-
-    bots = bots.filter(b => b.hp > 0);
-    if (bots.length === 0) spawnWave(5 + Math.floor(player.kills / 5));
-    updateUI();
+if (player.isReloading) return;
+const wData = player.weapons[player.currentWeapon];
+const wSpec = WEAPONS[player.currentWeapon];
+if (wData.mag <= 0) {
+startReload();
+return;
+}
+wData.mag--;
+weaponRecoil = wSpec.recoil;
+muzzleFlash = 3;
+playSound(player.currentWeapon);
+updateUI();
+if (wData.mag === 0 && wData.reserve > 0) startReload();
+let sortedBots = [...bots].sort((a, b) =>
+Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y)
+);
+for (let p = 0; p < wSpec.pellets; p++) {
+let pelletOffset = (wSpec.pellets > 1) ? (Math.random() - 0.5) * wSpec.spread : 0;
+let shotAngle = player.angle + pelletOffset;
+let hitPoint = castRayEnd(player.x, player.y, shotAngle, 16);
+let hitBot = false;
+for (let bot of sortedBots) {
+if (bot.hp <= 0) continue;
+let dx = bot.x - player.x;
+let dy = bot.y - player.y;
+let dist = Math.hypot(dx, dy);
+let angleToBot = Math.atan2(dy, dx) - shotAngle;
+while (angleToBot > Math.PI) angleToBot -= 2 * Math.PI;
+while (angleToBot < -Math.PI) angleToBot += 2 * Math.PI;
+let hitTolerance = 0.25 / dist;
+if (Math.abs(angleToBot) < Math.max(0.05, hitTolerance) && hasLineOfSight(player.x, player.y, bot.x, bot.y)) {
+hitPoint = { x: bot.x, y: bot.y };
+hitBot = true;
+bot.hp -= wSpec.damage;
+bot.hurtTimer = 5;
+if (bot.hp <= 0) {
+const dropType = Math.random() < 0.35 ? 'health' : 'ammo';
+pickups.push({ x: bot.x, y: bot.y, type: dropType });
+player.kills++;
+}
+break;
+}
+}
+tracers.push({
+x1: player.x + Math.cos(player.angle) * 0.25,
+y1: player.y + Math.sin(player.angle) * 0.25,
+x2: hitPoint.x,
+y2: hitPoint.y,
+hitBot: hitBot,
+life: 0.14,
+maxLife: 0.14
+});
+}
+bots = bots.filter(b => b.hp > 0);
+if (bots.length === 0) spawnWave(5 + Math.floor(player.kills / 5));
+updateUI();
 }
 function hasLineOfSight(x1, y1, x2, y2) {
     let dist = Math.hypot(x2 - x1, y2 - y1);
@@ -365,6 +491,11 @@ function update(dt) {
         }
     }
 
+    for (let i = tracers.length - 1; i >= 0; i--) {
+        tracers[i].life -= dt;
+        if (tracers[i].life <= 0) tracers.splice(i, 1);
+    }
+
     if (weaponRecoil > 0) weaponRecoil -= 60 * dt;
     if (muzzleFlash > 0) muzzleFlash -= 60 * dt;
 
@@ -380,6 +511,7 @@ function update(dt) {
                 let by = (dy / dist) * bot.speed * dt;
                 if (canMoveTo(bot.x + bx, bot.y)) bot.x += bx;
                 if (canMoveTo(bot.x, bot.y + by)) bot.y += by;
+                bot.animTimer += dt * 7;
             }
             bot.attackCooldown -= dt;
             if (bot.attackCooldown <= 0) {
@@ -394,12 +526,46 @@ function update(dt) {
 
 function gameOver() {
     isPlaying = false;
+    isPaused = false;
     reloadMsg.style.display = 'none';
     if (document.exitPointerLock) document.exitPointerLock();
     document.getElementById('overlay-title').textContent = 'ВЫ ПОГИБЛИ';
     document.getElementById('overlay-desc').textContent = `Убито врагов: ${player.kills}`;
     startBtn.textContent = 'ЗАНОВО';
     overlay.style.display = 'flex';
+}
+
+function renderTracers() {
+    for (let tr of tracers) {
+        const steps = 18;
+        const alpha = Math.max(0, tr.life / tr.maxLife);
+        ctx.fillStyle = tr.hitBot ? `rgba(255, 90, 50, ${alpha})` : `rgba(255, 235, 110, ${alpha})`;
+
+        for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            const px = tr.x1 + (tr.x2 - tr.x1) * t;
+            const py = tr.y1 + (tr.y2 - tr.y1) * t;
+
+            const dx = px - player.x;
+            const dy = py - player.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 0.2) continue;
+
+            let angle = Math.atan2(dy, dx) - player.angle;
+            while (angle > Math.PI) angle -= 2 * Math.PI;
+            while (angle < -Math.PI) angle += 2 * Math.PI;
+
+            if (Math.abs(angle) < HALF_FOV + 0.2) {
+                const sx = Math.floor((0.5 + angle / FOV) * SCREEN_WIDTH);
+                if (sx >= 0 && sx < SCREEN_WIDTH && dist <= zBuffer[sx] + 0.15) {
+                    const perpDist = dist * Math.cos(angle);
+                    const sy = Math.floor(SCREEN_HEIGHT / 2 + (SCREEN_HEIGHT / perpDist) * 0.08);
+                    const size = Math.max(2, Math.floor(8 / perpDist));
+                    ctx.fillRect(sx - size / 2, sy - size / 2, size, size);
+                }
+            }
+        }
+    }
 }
 
 function render() {
@@ -478,6 +644,8 @@ function render() {
         Math.hypot(b.x - player.x, b.y - player.y) - Math.hypot(a.x - player.x, a.y - player.y)
     );
 
+    ctx.imageSmoothingEnabled = false;
+
     for (let sp of sprites) {
         let dx = sp.x - player.x;
         let dy = sp.y - player.y;
@@ -492,58 +660,56 @@ function render() {
             let spriteHeight = Math.floor(SCREEN_HEIGHT / (dist * Math.cos(angle)));
 
             if (sp.type === 'bot') {
-                let spriteWidth = spriteHeight * 0.6;
+                let spriteWidth = Math.floor(spriteHeight * 0.5);
                 let startX = Math.floor(screenX - spriteWidth / 2);
                 let startY = Math.floor(SCREEN_HEIGHT / 2 - spriteHeight / 2);
 
+                const tex = sp.obj.hurtTimer > 0
+                    ? BOT_SPRITES.hurt
+                    : (Math.floor(sp.obj.animTimer) % 2 === 0 ? BOT_SPRITES.walk1 : BOT_SPRITES.walk2);
+
                 for (let stripe = startX; stripe < startX + spriteWidth; stripe++) {
                     if (stripe >= 0 && stripe < SCREEN_WIDTH && dist < zBuffer[stripe]) {
-                        ctx.fillStyle = sp.obj.hurtTimer > 0 ? '#fff' : '#d92b2b';
-                        ctx.fillRect(stripe, startY + spriteHeight * 0.2, 1, spriteHeight * 0.8);
-                        ctx.fillStyle = '#ffae00';
-                        ctx.fillRect(stripe, startY + spriteHeight * 0.25, 1, spriteHeight * 0.15);
+                        const texX = Math.floor(((stripe - startX) / spriteWidth) * tex.width);
+                        ctx.drawImage(tex, texX, 0, 1, tex.height, stripe, startY, 1, spriteHeight);
                     }
                 }
             } else {
                 let boxHeight = spriteHeight * 0.25;
                 let boxWidth = boxHeight * 1.2;
-                let startX = Math.floor(screenX - boxWidth / 2);
-                let startY = Math.floor(SCREEN_HEIGHT / 2 + spriteHeight * 0.25);
-
-                for (let stripe = startX; stripe < startX + boxWidth; stripe++) {
-                    if (stripe >= 0 && stripe < SCREEN_WIDTH && dist < zBuffer[stripe]) {
-                        ctx.fillStyle = sp.type === 'health' ? '#fff' : '#2d8a3e';
-                        ctx.fillRect(stripe, startY, 1, boxHeight);
-                        ctx.fillStyle = sp.type === 'health' ? '#e62e2e' : '#ffae00';
-                        ctx.fillRect(stripe, startY + boxHeight * 0.25, 1, boxHeight * 0.25);
-                    }
-                }
-            }
-        }
-    }
-
-    const wSpec = WEAPONS[player.currentWeapon];
-    let reloadOffset = player.isReloading ? Math.sin((player.reloadTimer / wSpec.reloadTime) * Math.PI) * 55 : 0;
-    let gunWidth = player.currentWeapon === 'shotgun' ? 56 : 40;
-    let gunX = SCREEN_WIDTH / 2 - gunWidth / 2;
-    let gunY = SCREEN_HEIGHT - 90 + Math.max(0, weaponRecoil) + reloadOffset;
-
-    if (muzzleFlash > 0) {
-        ctx.fillStyle = '#ffea00';
-        ctx.beginPath();
-        ctx.arc(SCREEN_WIDTH / 2, gunY - 10, player.currentWeapon === 'shotgun' ? 38 : 24, 0, Math.PI * 2);
-        ctx.fill();
-    }
-
-    ctx.fillStyle = wSpec.color;
-    ctx.fillRect(gunX, gunY, gunWidth, 100);
-    ctx.fillStyle = '#222';
-    ctx.fillRect(gunX + gunWidth * 0.25, gunY - 15, gunWidth * 0.5, 30);
-
-    const mapScale = 6;
-    for (let y = 0; y < MAP_H; y++) {
-        for (let x = 0; x < MAP_W; x++) {
-            ctx.fillStyle = MAP[y][x] > 0 ? '#888' : 'rgba(0,0,0,0.5)';
+let startX = Math.floor(screenX - boxWidth / 2);
+let startY = Math.floor(SCREEN_HEIGHT / 2 + spriteHeight * 0.25);
+for (let stripe = startX; stripe < startX + boxWidth; stripe++) {
+if (stripe >= 0 && stripe < SCREEN_WIDTH && dist < zBuffer[stripe]) {
+ctx.fillStyle = sp.type === 'health' ? '#fff' : '#2d8a3e';
+ctx.fillRect(stripe, startY, 1, boxHeight);
+ctx.fillStyle = sp.type === 'health' ? '#e62e2e' : '#ffae00';
+ctx.fillRect(stripe, startY + boxHeight * 0.25, 1, boxHeight * 0.25);
+}
+}
+}
+}
+}
+renderTracers();
+const wSpec = WEAPONS[player.currentWeapon];
+let reloadOffset = player.isReloading ? Math.sin((player.reloadTimer / wSpec.reloadTime) * Math.PI) * 55 : 0;
+let gunWidth = player.currentWeapon === 'shotgun' ? 56 : 40;
+let gunX = SCREEN_WIDTH / 2 - gunWidth / 2;
+let gunY = SCREEN_HEIGHT - 90 + Math.max(0, weaponRecoil) + reloadOffset;
+if (muzzleFlash > 0) {
+ctx.fillStyle = '#ffea00';
+ctx.beginPath();
+ctx.arc(SCREEN_WIDTH / 2, gunY - 10, player.currentWeapon === 'shotgun' ? 38 : 24, 0, Math.PI * 2);
+ctx.fill();
+}
+ctx.fillStyle = wSpec.color;
+ctx.fillRect(gunX, gunY, gunWidth, 100);
+ctx.fillStyle = '#222';
+ctx.fillRect(gunX + gunWidth * 0.25, gunY - 15, gunWidth * 0.5, 30);
+const mapScale = 6;
+for (let y = 0; y < MAP_H; y++) {
+for (let x = 0; x < MAP_W; x++) {
+ctx.fillStyle = MAP[y][x] > 0 ? '#888' : 'rgba(0,0,0,0.5)';
 ctx.fillRect(10 + x * mapScale, 10 + y * mapScale, mapScale, mapScale);
 }
 }
