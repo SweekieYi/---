@@ -36,11 +36,69 @@ const WALL_COLORS = {
     3: { r: 60,  g: 150, b: 85  }
 };
 
+const WEAPONS = {
+    pistol: { name: 'PISTOL', magSize: 12, reloadTime: 1.1, recoil: 15, pellets: 1, spread: 0.04, damage: 35, color: '#555' },
+    shotgun: { name: 'SHOTGUN', magSize: 6, reloadTime: 1.5, recoil: 28, pellets: 6, spread: 0.16, damage: 22, color: '#3b2b20' }
+};
+
 const FOV = Math.PI / 3;
 const HALF_FOV = FOV / 2;
 const NUM_RAYS = SCREEN_WIDTH;
-const MAG_SIZE = 12;
-const RELOAD_DURATION = 1.2;
+
+let audioCtx = null;
+function playSound(type) {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+
+    if (type === 'pistol' || type === 'shotgun') {
+        const bufferSize = audioCtx.sampleRate * (type === 'shotgun' ? 0.25 : 0.12);
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.3));
+
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(type === 'shotgun' ? 900 : 1600, now);
+        filter.frequency.exponentialRampToValueAtTime(100, now + 0.15);
+
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(type === 'shotgun' ? 0.5 : 0.3, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + (type === 'shotgun' ? 0.25 : 0.12));
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+        noise.start(now);
+    } else if (type === 'reload') {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.setValueAtTime(520, now + 0.1);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.2);
+    } else if (type === 'pickup') {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(600, now);
+        osc.frequency.exponentialRampToValueAtTime(950, now + 0.12);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.12);
+    }
+}
 
 let player = {};
 let bots = [];
@@ -59,8 +117,11 @@ function initGame() {
         hp: 100,
         kills: 0,
         speed: 3.5,
-        magAmmo: MAG_SIZE,
-        reserveAmmo: 36,
+        currentWeapon: 'pistol',
+        weapons: {
+            pistol: { mag: 12, reserve: 36 },
+            shotgun: { mag: 6, reserve: 18 }
+        },
         isReloading: false,
         reloadTimer: 0
     };
@@ -82,7 +143,7 @@ function spawnWave(count) {
         bots.push({
             x: bx,
             y: by,
-            hp: 60,
+            hp: 65,
             speed: 1.6,
             attackCooldown: 1 + Math.random(),
             hurtTimer: 0
@@ -92,36 +153,61 @@ function spawnWave(count) {
 }
 
 function updateUI() {
+    const wData = player.weapons[player.currentWeapon];
+    const wSpec = WEAPONS[player.currentWeapon];
     hpEl.textContent = Math.max(0, Math.ceil(player.hp));
-    ammoEl.textContent = `${player.magAmmo} / ${player.reserveAmmo}`;
+    ammoEl.textContent = `[${wSpec.name}] ${wData.mag} / ${wData.reserve}`;
     killsEl.textContent = player.kills;
     botsLeftEl.textContent = bots.length;
 }
 
+function switchWeapon(weaponKey) {
+    if (player.isReloading || player.currentWeapon === weaponKey) return;
+    player.currentWeapon = weaponKey;
+    weaponRecoil = 8;
+    updateUI();
+}
+
 function startReload() {
-    if (player.isReloading || player.magAmmo === MAG_SIZE || player.reserveAmmo <= 0) return;
+    const wData = player.weapons[player.currentWeapon];
+    const wSpec = WEAPONS[player.currentWeapon];
+    if (player.isReloading || wData.mag === wSpec.magSize || wData.reserve <= 0) return;
     player.isReloading = true;
-    player.reloadTimer = RELOAD_DURATION;
+    player.reloadTimer = wSpec.reloadTime;
     reloadMsg.style.display = 'block';
+    playSound('reload');
 }
 
 window.addEventListener('keydown', e => {
     keys[e.code] = true;
-    if (e.code === 'KeyR') {
+    keys[e.key.toLowerCase()] = true;
+    if (e.code === 'Digit1') switchWeapon('pistol');
+    if (e.code === 'Digit2') switchWeapon('shotgun');
+    if (e.code === 'KeyR' || e.key.toLowerCase() === 'к') {
         if (!isPlaying && player.hp <= 0) startGame();
         else if (isPlaying) startReload();
     }
 });
-window.addEventListener('keyup', e => keys[e.code] = false);
+
+window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+    keys[e.key.toLowerCase()] = false;
+});
 
 function startGame() {
     if (!player.x || player.hp <= 0) initGame();
     overlay.style.display = 'none';
-    canvas.requestPointerLock();
     isPlaying = true;
+    if (canvas.requestPointerLock) canvas.requestPointerLock();
 }
 
 startBtn.addEventListener('click', startGame);
+
+canvas.addEventListener('click', () => {
+    if (isPlaying && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+        canvas.requestPointerLock();
+    }
+});
 
 document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement !== canvas && isPlaying && player.hp > 0) {
@@ -146,48 +232,57 @@ document.addEventListener('mousedown', e => {
 
 function shoot() {
     if (player.isReloading) return;
+    const wData = player.weapons[player.currentWeapon];
+    const wSpec = WEAPONS[player.currentWeapon];
 
-    if (player.magAmmo <= 0) {
+    if (wData.mag <= 0) {
         startReload();
         return;
     }
 
-    player.magAmmo--;
-    weaponRecoil = 15;
+    wData.mag--;
+    weaponRecoil = wSpec.recoil;
     muzzleFlash = 3;
+    playSound(player.currentWeapon);
     updateUI();
 
-    if (player.magAmmo === 0 && player.reserveAmmo > 0) {
-        startReload();
-    }
+    if (wData.mag === 0 && wData.reserve > 0) startReload();
 
     let sortedBots = [...bots].sort((a, b) => 
         Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y)
     );
 
-    for (let bot of sortedBots) {
-        let dx = bot.x - player.x;
-        let dy = bot.y - player.y;
-        let dist = Math.hypot(dx, dy);
-        let angleToBot = Math.atan2(dy, dx) - player.angle;
-        
-        while (angleToBot > Math.PI) angleToBot -= 2 * Math.PI;
-        while (angleToBot < -Math.PI) angleToBot += 2 * Math.PI;
+    for (let p = 0; p < wSpec.pellets; p++) {
+        let pelletOffset = (wSpec.pellets > 1) ? (Math.random() - 0.5) * wSpec.spread : 0;
+        let shotAngle = player.angle + pelletOffset;
 
-        let hitTolerance = 0.25 / dist;
-        if (Math.abs(angleToBot) < Math.max(0.06, hitTolerance) && hasLineOfSight(player.x, player.y, bot.x, bot.y)) {
-            bot.hp -= 35;
-            bot.hurtTimer = 5;
-            if (bot.hp <= 0) {
-                pickups.push({ x: bot.x, y: bot.y, amount: 12 });
-                bots = bots.filter(b => b !== bot);
-                player.kills++;
-                if (bots.length === 0) spawnWave(5 + Math.floor(player.kills / 5));
+        for (let bot of sortedBots) {
+            if (bot.hp <= 0) continue;
+            let dx = bot.x - player.x;
+            let dy = bot.y - player.y;
+            let dist = Math.hypot(dx, dy);
+            let angleToBot = Math.atan2(dy, dx) - shotAngle;
+            
+            while (angleToBot > Math.PI) angleToBot -= 2 * Math.PI;
+            while (angleToBot < -Math.PI) angleToBot += 2 * Math.PI;
+
+            let hitTolerance = 0.25 / dist;
+            if (Math.abs(angleToBot) < Math.max(0.05, hitTolerance) && hasLineOfSight(player.x, player.y, bot.x, bot.y)) {
+                bot.hp -= wSpec.damage;
+                bot.hurtTimer = 5;
+                if (bot.hp <= 0) {
+                    const dropType = Math.random() < 0.35 ? 'health' : 'ammo';
+                    pickups.push({ x: bot.x, y: bot.y, type: dropType });
+                    player.kills++;
+                }
+                break;
             }
-            updateUI();
-            break;
         }
     }
+
+    bots = bots.filter(b => b.hp > 0);
+    if (bots.length === 0) spawnWave(5 + Math.floor(player.kills / 5));
+    updateUI();
 }
 
 function hasLineOfSight(x1, y1, x2, y2) {
@@ -208,74 +303,81 @@ function update(dt) {
     if (player.isReloading) {
         player.reloadTimer -= dt;
         if (player.reloadTimer <= 0) {
-            let needed = MAG_SIZE - player.magAmmo;
-            let loaded = Math.min(needed, player.reserveAmmo);
-            player.magAmmo += loaded;
-            player.reserveAmmo -= loaded;
-            player.isReloading = false;
-            reloadMsg.style.display = 'none';
-            updateUI();
-        }
-    }
-
-    let moveX = 0, moveY = 0;
-    if (keys['KeyW']) { moveX += Math.cos(player.angle); moveY += Math.sin(player.angle); }
-    if (keys['KeyS']) { moveX -= Math.cos(player.angle); moveY -= Math.sin(player.angle); }
-    if (keys['KeyA']) { moveX += Math.sin(player.angle); moveY -= Math.cos(player.angle); }
-    if (keys['KeyD']) { moveX -= Math.sin(player.angle); moveY += Math.cos(player.angle); }
-
-    let len = Math.hypot(moveX, moveY);
-    if (len > 0) {
-        moveX = (moveX / len) * player.speed * dt;
-        moveY = (moveY / len) * player.speed * dt;
-        if (MAP[Math.floor(player.y)][Math.floor(player.x + moveX * 2)] === 0) player.x += moveX;
-        if (MAP[Math.floor(player.y + moveY * 2)][Math.floor(player.x)] === 0) player.y += moveY;
-    }
-
-    for (let i = pickups.length - 1; i >= 0; i--) {
-        let p = pickups[i];
-        if (Math.hypot(player.x - p.x, player.y - p.y) < 0.7) {
-            player.reserveAmmo += p.amount;
-            pickups.splice(i, 1);
-            updateUI();
-        }
-    }
-
-    if (weaponRecoil > 0) weaponRecoil -= 60 * dt;
-    if (muzzleFlash > 0) muzzleFlash -= 60 * dt;
-
-    for (let bot of bots) {
-        if (bot.hurtTimer > 0) bot.hurtTimer -= 60 * dt;
-        let dx = player.x - bot.x;
-        let dy = player.y - bot.y;
-        let dist = Math.hypot(dx, dy);
-
-        if (hasLineOfSight(bot.x, bot.y, player.x, player.y)) {
-            if (dist > 2.2) {
-                let bx = (dx / dist) * bot.speed * dt;
-                let by = (dy / dist) * bot.speed * dt;
-                if (MAP[Math.floor(bot.y)][Math.floor(bot.x + bx * 2)] === 0) bot.x += bx;
-                if (MAP[Math.floor(bot.y + by * 2)][Math.floor(bot.x)] === 0) bot.y += by;
-            }
-            bot.attackCooldown -= dt;
-            if (bot.attackCooldown <= 0) {
-                bot.attackCooldown = 1.2 + Math.random() * 0.8;
-                player.hp -= 10;
-                updateUI();
-                if (player.hp <= 0) gameOver();
-            }
-        }
-    }
+            const wData = player.weapons[player.currentWeapon];
+            const wSpec = WEAPONS[player.currentWeapon];
+            let needed = wSpec.magSize - wData.mag;
+let loaded = Math.min(needed, wData.reserve);
+wData.mag += loaded;
+wData.reserve -= loaded;
+player.isReloading = false;
+reloadMsg.style.display = 'none';
+updateUI();
 }
-
+}
+if (keys['ArrowLeft']) player.angle -= 2.2 * dt;
+if (keys['ArrowRight']) player.angle += 2.2 * dt;
+let moveX = 0, moveY = 0;
+const forward = keys['KeyW'] || keys['w'] || keys['ц'] || keys['ArrowUp'];
+const backward = keys['KeyS'] || keys['s'] || keys['ы'] || keys['ArrowDown'];
+const left = keys['KeyA'] || keys['a'] || keys['ф'];
+const right = keys['KeyD'] || keys['d'] || keys['в'];
+if (forward) { moveX += Math.cos(player.angle); moveY += Math.sin(player.angle); }
+if (backward) { moveX -= Math.cos(player.angle); moveY -= Math.sin(player.angle); }
+if (left) { moveX += Math.sin(player.angle); moveY -= Math.cos(player.angle); }
+if (right) { moveX -= Math.sin(player.angle); moveY += Math.cos(player.angle); }
+let len = Math.hypot(moveX, moveY);
+if (len > 0) {
+moveX = (moveX / len) * player.speed * dt;
+moveY = (moveY / len) * player.speed * dt;
+if (MAP[Math.floor(player.y)][Math.floor(player.x + moveX * 2)] === 0) player.x += moveX;
+if (MAP[Math.floor(player.y + moveY * 2)][Math.floor(player.x)] === 0) player.y += moveY;
+}
+for (let i = pickups.length - 1; i >= 0; i--) {
+let p = pickups[i];
+if (Math.hypot(player.x - p.x, player.y - p.y) < 0.7) {
+if (p.type === 'health') {
+player.hp = Math.min(100, player.hp + 25);
+} else {
+player.weapons.pistol.reserve += 12;
+player.weapons.shotgun.reserve += 4;
+}
+pickups.splice(i, 1);
+playSound('pickup');
+updateUI();
+}
+}
+if (weaponRecoil > 0) weaponRecoil -= 60 * dt;
+if (muzzleFlash > 0) muzzleFlash -= 60 * dt;
+for (let bot of bots) {
+if (bot.hurtTimer > 0) bot.hurtTimer -= 60 * dt;
+let dx = player.x - bot.x;
+let dy = player.y - bot.y;
+let dist = Math.hypot(dx, dy);
+if (hasLineOfSight(bot.x, bot.y, player.x, player.y)) {
+if (dist > 2.2) {
+let bx = (dx / dist) * bot.speed * dt;
+let by = (dy / dist) * bot.speed * dt;
+if (MAP[Math.floor(bot.y)][Math.floor(bot.x + bx * 2)] === 0) bot.x += bx;
+if (MAP[Math.floor(bot.y + by * 2)][Math.floor(bot.x)] === 0) bot.y += by;
+}
+bot.attackCooldown -= dt;
+if (bot.attackCooldown <= 0) {
+bot.attackCooldown = 1.2 + Math.random() * 0.8;
+player.hp -= 10;
+updateUI();
+if (player.hp <= 0) gameOver();
+}
+}
+}
+}
 function gameOver() {
-    isPlaying = false;
-    reloadMsg.style.display = 'none';
-    document.exitPointerLock();
-    document.getElementById('overlay-title').textContent = 'ВЫ ПОГИБЛИ';
-    document.getElementById('overlay-desc').textContent = `Убито врагов: ${player.kills}`;
-    startBtn.textContent = 'ЗАНОВО';
-    overlay.style.display = 'flex';
+isPlaying = false;
+reloadMsg.style.display = 'none';
+if (document.exitPointerLock) document.exitPointerLock();
+document.getElementById('overlay-title').textContent = 'ВЫ ПОГИБЛИ';
+document.getElementById('overlay-desc').textContent = Убито врагов: ${player.kills};
+startBtn.textContent = 'ЗАНОВО';
+overlay.style.display = 'flex';
 }
 function render() {
     ctx.fillStyle = '#222';
@@ -347,7 +449,7 @@ function render() {
 
     let sprites = [
         ...bots.map(b => ({ type: 'bot', obj: b, x: b.x, y: b.y })),
-        ...pickups.map(p => ({ type: 'ammo', obj: p, x: p.x, y: p.y }))
+        ...pickups.map(p => ({ type: p.type, obj: p, x: p.x, y: p.y }))
     ];
 
     sprites.sort((a, b) => 
@@ -380,7 +482,7 @@ function render() {
                         ctx.fillRect(stripe, startY + spriteHeight * 0.25, 1, spriteHeight * 0.15);
                     }
                 }
-            } else if (sp.type === 'ammo') {
+            } else {
                 let boxHeight = spriteHeight * 0.25;
                 let boxWidth = boxHeight * 1.2;
                 let startX = Math.floor(screenX - boxWidth / 2);
@@ -388,31 +490,33 @@ function render() {
 
                 for (let stripe = startX; stripe < startX + boxWidth; stripe++) {
                     if (stripe >= 0 && stripe < SCREEN_WIDTH && dist < zBuffer[stripe]) {
-                        ctx.fillStyle = '#2d8a3e';
+                        ctx.fillStyle = sp.type === 'health' ? '#fff' : '#2d8a3e';
                         ctx.fillRect(stripe, startY, 1, boxHeight);
-                        ctx.fillStyle = '#ffae00';
-                        ctx.fillRect(stripe, startY + boxHeight * 0.2, 1, boxHeight * 0.2);
+                        ctx.fillStyle = sp.type === 'health' ? '#e62e2e' : '#ffae00';
+                        ctx.fillRect(stripe, startY + boxHeight * 0.25, 1, boxHeight * 0.25);
                     }
                 }
             }
         }
     }
 
-    let reloadOffset = player.isReloading ? Math.sin((player.reloadTimer / RELOAD_DURATION) * Math.PI) * 55 : 0;
-    let gunX = SCREEN_WIDTH / 2 - 20;
+    const wSpec = WEAPONS[player.currentWeapon];
+    let reloadOffset = player.isReloading ? Math.sin((player.reloadTimer / wSpec.reloadTime) * Math.PI) * 55 : 0;
+    let gunWidth = player.currentWeapon === 'shotgun' ? 56 : 40;
+    let gunX = SCREEN_WIDTH / 2 - gunWidth / 2;
     let gunY = SCREEN_HEIGHT - 90 + Math.max(0, weaponRecoil) + reloadOffset;
 
     if (muzzleFlash > 0) {
         ctx.fillStyle = '#ffea00';
         ctx.beginPath();
-        ctx.arc(SCREEN_WIDTH / 2, gunY - 10, 25, 0, Math.PI * 2);
+        ctx.arc(SCREEN_WIDTH / 2, gunY - 10, player.currentWeapon === 'shotgun' ? 38 : 24, 0, Math.PI * 2);
         ctx.fill();
     }
 
-    ctx.fillStyle = '#555';
-    ctx.fillRect(gunX, gunY, 40, 100);
+    ctx.fillStyle = wSpec.color;
+    ctx.fillRect(gunX, gunY, gunWidth, 100);
     ctx.fillStyle = '#222';
-    ctx.fillRect(gunX + 12, gunY - 15, 16, 30);
+    ctx.fillRect(gunX + gunWidth * 0.25, gunY - 15, gunWidth * 0.5, 30);
 
     const mapScale = 6;
     for (let y = 0; y < MAP.length; y++) {
@@ -421,8 +525,8 @@ function render() {
             ctx.fillRect(10 + x * mapScale, 10 + y * mapScale, mapScale, mapScale);
         }
     }
-    ctx.fillStyle = '#ffae00';
     for (let p of pickups) {
+        ctx.fillStyle = p.type === 'health' ? '#fff' : '#ffae00';
         ctx.fillRect(10 + p.x * mapScale - 1.5, 10 + p.y * mapScale - 1.5, 3, 3);
     }
     ctx.fillStyle = '#0f0';
