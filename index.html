@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Raycast Shooter</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="ui">
+        <div class="stat">HP: <span id="hp">100</span></div>
+        <div class="stat">AMMO: <span id="ammo">12 / 36</span></div>
+        <div class="stat">KILLS: <span id="kills">0</span></div>
+        <div class="stat">BOTS: <span id="bots-left">0</span></div>
+    </div>
+    
+    <div id="reload-msg">ПЕРЕЗАРЯДКА...</div>
+    <div id="crosshair">+</div>
+    
+    <div id="overlay">
+        <h1 id="overlay-title">RETRO RAYCASTER</h1>
+        <p id="overlay-desc">WASD — движение | Мышь — обзор | ЛКМ — огонь | R — перезарядка</p>
+        <button id="start-btn">ИГРАТЬ</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+    <script src="game.js"></script>
+</body>
+</html>
