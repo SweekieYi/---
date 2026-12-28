@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Retro Raycast Shooter</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
     <div id="ui">
@@ -20,10 +20,26 @@
     <div id="overlay">
         <h1 id="overlay-title">RETRO RAYCASTER</h1>
         <p id="overlay-desc">WASD — движение | Мышь (или Q/E) — обзор | ЛКМ — огонь<br>1-2 — смена оружия | R — перезарядка | P / Esc — пауза</p>
+        
+        <div id="class-select">
+            <button class="class-btn active" data-class="assault">
+                <strong>ШТУРМОВИК</strong>
+                <span>100 HP | Ср. скорость<br>Пистолет + Дробовик</span>
+            </button>
+            <button class="class-btn" data-class="scout">
+                <strong>РАЗВЕДЧИК</strong>
+                <span>75 HP | Быстрый бег<br>Пистолет + ПП (быстр. релоад)</span>
+            </button>
+            <button class="class-btn" data-class="heavy">
+                <strong>ТАНК</strong>
+                <span>160 HP | Медленный<br>Тяж. дробовик (+урон)</span>
+            </button>
+        </div>
+
         <button id="start-btn">ИГРАТЬ</button>
     </div>
 
     <canvas id="gameCanvas"></canvas>
-    <script src="game.js?v=3"></script>
+    <script src="game.js?v=4"></script>
 </body>
 </html>
